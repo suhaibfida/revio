@@ -1,0 +1,34 @@
+name: API
+on:
+  push:
+    branches: [main]
+    paths: ["apps/api/**", "packages/database/**", "packages/shared/**", "pnpm-lock.yaml", "package.json"]
+  pull_request:
+    paths: ["apps/api/**", "packages/database/**", "packages/shared/**", "pnpm-lock.yaml", "package.json"]
+permissions: { contents: read, id-token: write }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.15.4 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @live-reviews/database db:generate
+      - run: pnpm turbo test --filter=@live-reviews/api
+      - run: pnpm --filter @live-reviews/api build
+      - run: pnpm --filter @live-reviews/api typecheck
+      - if: github.event_name == 'push'
+        uses: aws-actions/configure-aws-credentials@v4
+        with: { role-to-assume: "${{ secrets.AWS_ROLE_ARN }}", aws-region: "${{ vars.AWS_REGION }}" }
+      - if: github.event_name == 'push'
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com"
+          docker build -f infrastructure/docker/Dockerfile.api -t "${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/${{ vars.ECR_API_REPOSITORY }}:${GITHUB_SHA}" .
+          docker push "${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/${{ vars.ECR_API_REPOSITORY }}:${GITHUB_SHA}"
+          COMMAND_ID=$(aws ssm send-command --instance-ids "${{ vars.API_INSTANCE_ID }}" --document-name "${{ vars.SSM_DEPLOY_DOCUMENT }}" --parameters commands="docker pull ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/${{ vars.ECR_API_REPOSITORY }}:${GITHUB_SHA},docker stop live-reviews-api || true,docker rm live-reviews-api || true,docker run -d --name live-reviews-api --env-file /etc/live-reviews/api.env -p 4000:4000 ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/${{ vars.ECR_API_REPOSITORY }}:${GITHUB_SHA}" --query 'Command.CommandId' --output text)
+          aws ssm wait command-executed --command-id "$COMMAND_ID" --instance-id "${{ vars.API_INSTANCE_ID }}"
+      - if: github.event_name == 'push'
+        run: curl --fail --retry 8 --retry-delay 5 "${{ vars.API_HEALTH_URL }}"

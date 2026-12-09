@@ -1,0 +1,12 @@
+.git
+node_modules
+**/node_modules
+**/dist
+**/build
+.turbo
+**/.turbo
+.env
+**/.env
+.deploy-*
+apps/*/.deploy-*
+coverage

@@ -1,0 +1,163 @@
+# Live Reviews
+
+A small multi-user review board. People can add, edit, and remove reviews over HTTP; connected browsers receive committed changes through Redis and a separate Socket.IO service.
+
+## Assignment and current state
+
+The supplied brief asks for a TypeScript Turborepo/pnpm monorepo with React/Vite, Express, Neon/PostgreSQL/Prisma, Redis, Socket.IO, and deployment scaffolding for AWS and Cloudflare. This repository started with only a placeholder package manifest and no original assignment README. The implementation below covers application code and deployment templates; cloud account provisioning and deployment require external credentials and resources.
+
+## Architecture
+
+### HTTP CRUD
+
+```mermaid
+flowchart LR
+  Browser -->|REST| API[Express API]
+  API -->|Prisma| Neon[(Neon PostgreSQL)]
+  API --> Browser
+```
+
+### Commit to live event
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant A as API
+  participant P as Neon PostgreSQL
+  participant R as Redis Pub/Sub
+  participant W as Socket.IO service
+  participant C as Connected clients
+  B->>A: POST / PUT / DELETE
+  A->>P: Commit write
+  P-->>A: Success
+  A->>R: Redis Emitter event
+  R->>W: Adapter subscription
+  W->>C: review:created / updated / deleted
+```
+
+### Multiple instances and production
+
+```mermaid
+flowchart LR
+  B[Browser] --> CF[Cloudflare DNS/CDN]
+  CF --> S3[(Private S3 static origin)]
+  B --> ALB[Application Load Balancer]
+  ALB --> API1[API EC2 ASG]
+  ALB --> WS1[WebSocket EC2 ASG]
+  API1 --> N[(Neon pooled PostgreSQL)]
+  API1 --> R[(ElastiCache Redis)]
+  WS1 --> R
+  API1 --> ECR[ECR images]
+  WS1 --> ECR
+  API1 --> CW[CloudWatch]
+  WS1 --> CW
+```
+
+The same Redis adapter channel lets separate Socket.IO processes broadcast to each other's connections. Redis Pub/Sub is not durable: on socket reconnection, the frontend reloads its list from the REST API. A transactional outbox is a future option if guaranteed event delivery becomes a requirement.
+
+## Workspace
+
+```text
+apps/frontend       React, Vite, Router, REST and Socket.IO client
+apps/api            Express CRUD API, validation, Redis Emitter, rate limits
+apps/websocket      Independent Socket.IO server and Redis Adapter
+packages/database   Prisma schema/client for Neon PostgreSQL
+packages/shared     Review and socket event types
+infrastructure/     Docker, local Compose, AWS deployment notes
+.github/workflows   Frontend, API and WebSocket build/deploy workflows
+```
+
+## Local setup
+
+Requirements: Node 22, pnpm 9, Redis 7, and PostgreSQL (or a Neon database). Local `.env` files are provided with sample localhost PostgreSQL values; these are not real credentials. Replace them with your database settings before using the API. Keep `DATABASE_URL` as Neon’s pooled runtime URL and `DIRECT_URL` as its direct migration URL in production. Never put either in the frontend.
+
+```sh
+corepack enable
+pnpm install
+pnpm --filter @live-reviews/database db:generate
+pnpm --filter @live-reviews/database db:migrate
+pnpm db:seed
+```
+
+The seed command inserts three fictional demo reviews and is safe to rerun. It requires a reachable PostgreSQL database and applied migrations.
+
+For local Redis only, run `docker compose -f infrastructure/docker/docker-compose.yml up redis -d`. Start each app in its own terminal:
+
+```sh
+pnpm --filter @live-reviews/api dev
+pnpm --filter @live-reviews/websocket dev
+pnpm --filter @live-reviews/frontend dev
+```
+
+Open `http://localhost:5173`. API health is `/health` and `/ready`; Socket.IO health is on port 4001 `/health`. The default app is shared and unauthenticated, matching the assignment’s all-users-can-view premise. Before exposing it to the public, add a real authentication policy if review authorship/access control is required.
+
+### Environment
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `DATABASE_URL` | API / Prisma | Neon pooled PostgreSQL runtime connection |
+| `DIRECT_URL` | Prisma CLI | Neon direct connection for migrations |
+| `REDIS_URL` | API and websocket | Redis connection; local default is `redis://localhost:6379` |
+| `API_PORT`, `WS_PORT` | Services | HTTP ports, defaults 4000 and 4001 |
+| `CORS_ORIGINS` | Services | Comma-separated permitted browser origins |
+| `VITE_API_URL`, `VITE_WS_URL` | Frontend build | Public API and Socket.IO listener URLs |
+| `AWS_REGION`, `ECR_*`, `S3_BUCKET` | Deploy workflows | AWS destination configuration |
+| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN` | Frontend workflow | Cache purge; token needs zone cache purge scope |
+
+## Database
+
+The Prisma `Review` model has `id`, `title`, `content`, `createdAt`, and `updatedAt`. Apply schema migrations with `pnpm --filter @live-reviews/database db:migrate`; create a new migration during development with `pnpm --filter @live-reviews/database exec prisma migrate dev --name <name>`. Prisma Client is a process singleton. Database writes commit before the API emits a Redis event. List pagination is `limit` (1–100, default 50) and `offset`; results are newest first.
+
+## API and events
+
+All success responses wrap results in `data`; errors use `{ "error": { "message", "code" } }`.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/reviews?limit=50&offset=0` | Paginated list |
+| GET | `/api/reviews/:id` | One review |
+| POST | `/api/reviews` | Create, returns 201 |
+| PUT | `/api/reviews/:id` | Replace title/content |
+| DELETE | `/api/reviews/:id` | Delete, returns deleted ID |
+| GET | `/health`, `/ready` | Liveness / Redis readiness |
+
+Titles are trimmed and limited to 160 characters; content is trimmed and limited to 10,000. Missing IDs return 404, invalid inputs return 400. Redis-backed limits are 120 requests/minute overall and 20 write requests/minute. Redis errors are logged; API writes can still commit if Redis is temporarily unavailable, but their live notification may be missed (REST reconciliation repairs state on reload/reconnect). For durable notification delivery, consider a transactional outbox.
+
+The API emits `review:created` and `review:updated` with a full review, and `review:deleted` with `{ id }`. Responses include `realtime: "published"` or `"unavailable"`; a publish failure is logged and indicated in the response while preserving the committed CRUD result. The frontend does not require sockets for CRUD and fetches again after reconnecting.
+
+Redis is also the shared rate-limit store and Socket.IO transport. Review-list caching is intentionally omitted: the collection is expected to be read live, and cache invalidation adds stale-data failure modes without a measured need.
+
+## Build, typecheck, tests
+
+```sh
+pnpm turbo build --filter=frontend
+pnpm turbo build --filter=api
+pnpm turbo build --filter=websocket
+pnpm typecheck
+pnpm test
+```
+
+## Docker
+
+Set app environment files, then build the two independent runtime images from repository root:
+
+```sh
+docker build -f infrastructure/docker/Dockerfile.api -t live-reviews-api .
+docker build -f infrastructure/docker/Dockerfile.websocket -t live-reviews-websocket .
+docker compose -f infrastructure/docker/docker-compose.yml up --build
+```
+
+Compose starts local Redis plus API and websocket processes; Neon remains an external database. Containers run as non-root. Redis is intentionally unauthenticated only in local Compose.
+
+## AWS, Cloudflare, CI/CD
+
+See [infrastructure/aws/README.md](infrastructure/aws/README.md) for the deployment topology and manual resource setup. Cloudflare fronts the static site from an S3 origin; CloudFront and RDS are not used. Workflows build on PRs and deploy on `main`, assuming AWS via GitHub OIDC, pushing SHA-tagged ECR images, using SSM for EC2 rollout, checking service health, and purging Cloudflare cache after S3 upload. Configure the listed repository variables and secrets and an SSM deployment document/IAM role. Runtime database/Redis secrets belong in EC2 SSM/Secrets Manager env files, not CI or image layers.
+
+The frontend workflow syncs hashed assets with long caching and `index.html` with no-cache headers. Configure S3 SPA fallback and Cloudflare origin/TLS/cache behavior as described in the AWS guide. AWS/Cloudflare resources and deployment have not been provisioned from this repo.
+
+## Known limitations
+
+- No user identity or authentication is in the brief’s shared-review model; all connected users can view and mutate all reviews.
+- Redis Pub/Sub notifications are best effort; there is no outbox.
+- Automated behavioral tests require a disposable Neon database and Redis; workflows currently run install, type checks and builds, not cloud-backed integration tests.
+- S3 private origin access and ALB/ASG/ElastiCache/IAM resources require manual AWS setup. The sample SSM rollout targets configured instance IDs; production rollout coordination across an ASG should use a deployment controller or SSM fleet targeting.

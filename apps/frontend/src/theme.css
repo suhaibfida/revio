@@ -1,0 +1,81 @@
+/* Slightly larger type across controls and review content for comfortable reading. */
+body { font-size: 16px; }
+.live { font-size: 13px; }
+.button { font-size: 13px; }
+.eyebrow { font-size: 11px; }
+.hero > p, .form-heading > p { font-size: 15px; }
+.hero-meta { font-size: 12px; }
+.review-card h3 { font-size: 18px; }
+.review-content { font-size: 13px; }
+.date, .card-number { font-size: 11px; }
+.verified, .card-actions a, .card-actions button { font-size: 11px; }
+.sort-note, .back-link { font-size: 12px; }
+.state-card p, .form-heading > p { font-size: 14px; }
+.review-form label { font-size: 13px; }
+.review-form input, .review-form textarea { font-size: 14px; }
+.form-footer > span, .label-row small { font-size: 11px; }
+
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #e5e6df;
+  border-radius: 50%;
+  background: transparent;
+  color: #55574d;
+  font: 20px/1 'DM Sans', sans-serif;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, transform .15s;
+}
+.theme-toggle:hover { transform: translateY(-1px); background: #eff0e9; }
+.theme-toggle:focus-visible { outline: 3px solid #a9b67c; outline-offset: 2px; }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  color: #e7e8e0;
+  background: #191b18;
+}
+:root[data-theme="dark"] body { background: #191b18; color: #e7e8e0; }
+:root[data-theme="dark"] .topbar,
+:root[data-theme="dark"] footer,
+:root[data-theme="dark"] .hero { border-color: #343730; }
+:root[data-theme="dark"] .brand { color: #f0f1ea; }
+:root[data-theme="dark"] .brand-mark { color: #080908; }
+:root[data-theme="dark"] .brand-light,
+:root[data-theme="dark"] .live,
+:root[data-theme="dark"] .sort-note,
+:root[data-theme="dark"] .hero > p,
+:root[data-theme="dark"] .form-heading > p,
+:root[data-theme="dark"] .date,
+:root[data-theme="dark"] .review-content,
+:root[data-theme="dark"] .verified,
+:root[data-theme="dark"] .back-link,
+:root[data-theme="dark"] .form-footer > span { color: #a8aa9f; }
+:root[data-theme="dark"] .theme-toggle { color: #e7e8e0; border-color: #45483e; }
+:root[data-theme="dark"] .theme-toggle:hover,
+:root[data-theme="dark"] .button-soft { background: #34372f; color: #e6e8dc; }
+:root[data-theme="dark"] .review-card,
+:root[data-theme="dark"] .review-form { background: #22241f; border-color: #383b33; box-shadow: 0 2px 8px #0003; }
+:root[data-theme="dark"] .review-card h3,
+:root[data-theme="dark"] .section-head h2,
+:root[data-theme="dark"] .form-heading h1,
+:root[data-theme="dark"] .state-card h3 { color: #eceee5; }
+:root[data-theme="dark"] .review-form input,
+:root[data-theme="dark"] .review-form textarea { background: #191b18; border-color: #41443a; color: #eceee5; }
+:root[data-theme="dark"] .review-form input::placeholder,
+:root[data-theme="dark"] .review-form textarea::placeholder { color: #85877d; }
+:root[data-theme="dark"] .review-form label { color: #e3e5dc; }
+:root[data-theme="dark"] .card-bottom { border-color: #383b33; }
+:root[data-theme="dark"] .card-actions a,
+:root[data-theme="dark"] .card-actions button { color: #c0c2b8; }
+:root[data-theme="dark"] .section-head h2 span { background: #34372f; color: #c0c2b8; }
+:root[data-theme="dark"] .state-card { border-color: #41443a; color: #b1b3a9; }
+:root[data-theme="dark"] .avatars b { border-color: #191b18; }
+:root[data-theme="dark"] .loader { border-color: #44483d; border-top-color: #b0c774; }
+:root[data-theme="dark"] .empty-icon { background: #34392c; color: #bfce8e; }
+:root[data-theme="dark"] .top-actions .live.is-live i { box-shadow: 0 0 0 3px #34402b; }
+
+@media (max-width: 700px) {
+  .theme-toggle { width: 35px; height: 35px; font-size: 19px; }
+}

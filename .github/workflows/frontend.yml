@@ -1,0 +1,33 @@
+name: Frontend
+on:
+  push:
+    branches: [main]
+    paths: ["apps/frontend/**", "packages/shared/**", "pnpm-lock.yaml", "package.json"]
+  pull_request:
+    paths: ["apps/frontend/**", "packages/shared/**", "pnpm-lock.yaml", "package.json"]
+permissions: { contents: read, id-token: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.15.4 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @live-reviews/shared test
+      - run: pnpm --filter @live-reviews/frontend typecheck
+      - run: pnpm --filter @live-reviews/frontend build
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_WS_URL: ${{ vars.VITE_WS_URL }}
+      - if: github.event_name == 'push'
+        uses: aws-actions/configure-aws-credentials@v4
+        with: { role-to-assume: "${{ secrets.AWS_ROLE_ARN }}", aws-region: "${{ vars.AWS_REGION }}" }
+      - if: github.event_name == 'push'
+        run: aws s3 sync apps/frontend/dist "s3://${{ vars.S3_BUCKET }}" --delete --cache-control "public,max-age=31536000,immutable" --exclude index.html
+      - if: github.event_name == 'push'
+        run: aws s3 cp apps/frontend/dist/index.html "s3://${{ vars.S3_BUCKET }}/index.html" --cache-control "no-cache,max-age=0,must-revalidate" --content-type text/html
+      - if: github.event_name == 'push'
+        run: curl --fail --silent --show-error -X POST "https://api.cloudflare.com/client/v4/zones/${{ vars.CLOUDFLARE_ZONE_ID }}/purge_cache" -H "Authorization: Bearer ${{ secrets.CLOUDFLARE_API_TOKEN }}" -H "Content-Type: application/json" --data '{"purge_everything":true}'
