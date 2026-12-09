@@ -3,6 +3,8 @@
 A small multi-user review board. People can add, edit, and remove reviews over HTTP; connected browsers receive committed changes through Redis and a separate Socket.IO service.
 <img width="1312" height="593" alt="image" src="https://github.com/user-attachments/assets/68935658-d79c-42ad-8df9-4c64f4c46fd1" />
 <img width="1309" height="593" alt="image" src="https://github.com/user-attachments/assets/4c19d36b-ae8a-4084-ad73-bcf30ae88e5f" />
+<img width="1563" height="982" alt="Untitled-2026-10-17-1238" src="https://github.com/user-attachments/assets/b0f6448b-eb8b-4f5f-8b89-cde149026a70" />
+
 
 
 ## Assignment and current state
