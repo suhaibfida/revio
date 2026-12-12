@@ -1,9 +1,19 @@
 # Live Reviews
 
 A small multi-user review board. People can add, edit, and remove reviews over HTTP; connected browsers receive committed changes through Redis and a separate Socket.IO service.
-<img width="1312" height="593" alt="image" src="https://github.com/user-attachments/assets/68935658-d79c-42ad-8df9-4c64f4c46fd1" />
-<img width="1309" height="593" alt="image" src="https://github.com/user-attachments/assets/4c19d36b-ae8a-4084-ad73-bcf30ae88e5f" />
 <img width="1563" height="982" alt="Untitled-2026-10-17-1238" src="https://github.com/user-attachments/assets/b0f6448b-eb8b-4f5f-8b89-cde149026a70" />
+<img width="1286" height="603" alt="image" src="https://github.com/user-attachments/assets/73d803cf-fad8-453e-b512-65c9c8900e8f" />
+<img width="1177" height="517" alt="image" src="https://github.com/user-attachments/assets/68ef123f-a4de-441c-8913-be7cf024d35e" />
+<img width="1312" height="591" alt="image" src="https://github.com/user-attachments/assets/596dd9e5-8577-4af8-8145-7796674b62df" />
+<img width="1193" height="557" alt="image" src="https://github.com/user-attachments/assets/7dc1c5ee-b5b2-416c-9e89-1ffc6f86805f" />
+<img width="1193" height="557" alt="image" src="https://github.com/user-attachments/assets/025b47a5-b5c4-4fc1-a523-615ed2729fc7" />
+<img width="1217" height="540" alt="image" src="https://github.com/user-attachments/assets/12cb6da7-6912-45d2-a064-114f3d4dd310" />
+
+
+
+
+
+
 
 
 
