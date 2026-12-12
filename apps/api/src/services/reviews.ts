@@ -3,10 +3,24 @@ import type { ReviewInput } from "@live-reviews/shared";
 
 export class ReviewNotFoundError extends Error {}
 export const reviewService = {
-  list: (limit: number, offset: number) => prisma.$transaction([
-    prisma.review.findMany({ orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit, skip: offset }),
-    prisma.review.count(),
-  ]),
+  list: (limit: number, offset: number, query = "", sort = "newest", since?: Date) => {
+    const where = {
+      ...(query ? { OR: [
+        { title: { contains: query, mode: "insensitive" as const } },
+        { content: { contains: query, mode: "insensitive" as const } },
+      ] } : {}),
+      ...(since ? { createdAt: { gte: since } } : {}),
+    };
+    const orderBy = sort === "oldest"
+      ? [{ createdAt: "asc" as const }, { id: "asc" as const }]
+      : sort === "title"
+        ? [{ title: "asc" as const }, { id: "asc" as const }]
+        : [{ createdAt: "desc" as const }, { id: "desc" as const }];
+    return prisma.$transaction([
+      prisma.review.findMany({ where, orderBy, take: limit, skip: offset }),
+      prisma.review.count({ where }),
+    ]);
+  },
   async get(id: string) {
     const review = await prisma.review.findUnique({ where: { id } });
     if (!review) throw new ReviewNotFoundError("Review not found");

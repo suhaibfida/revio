@@ -44,7 +44,13 @@ const asyncRoute = (fn: express.RequestHandler): express.RequestHandler => (req,
 app.get("/api/reviews", asyncRoute(async (req, res) => {
   const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? "50"), 10) || 50));
   const offset = Math.max(0, Number.parseInt(String(req.query.offset ?? "0"), 10) || 0);
-  const [data, total] = await reviewService.list(limit, offset);
+  const query = String(req.query.q ?? "").trim().slice(0, 160);
+  const requestedSort = String(req.query.sort ?? "newest");
+  const sort = ["newest", "oldest", "title"].includes(requestedSort) ? requestedSort : "newest";
+  const period = String(req.query.period ?? "all");
+  const days = period === "7days" ? 7 : period === "30days" ? 30 : 0;
+  const since = days ? new Date(Date.now() - days * 24 * 60 * 60 * 1000) : undefined;
+  const [data, total] = await reviewService.list(limit, offset, query, sort, since);
   res.json({ data, pagination: { limit, offset, total } });
 }));
 app.get("/api/reviews/:id", asyncRoute(async (req, res) => { res.json({ data: await reviewService.get(reviewIdSchema.parse(req.params.id)) }); }));
