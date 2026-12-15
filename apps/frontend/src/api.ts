@@ -15,3 +15,4 @@ export async function getReview(id: string) { return (await request<{data: Revie
 export async function createReview(input: ReviewInput) { return (await request<{data: Review}>("/api/reviews", {method:"POST",body:JSON.stringify(input)})).data; }
 export async function updateReview(id: string,input: ReviewInput) { return (await request<{data: Review}>(`/api/reviews/${encodeURIComponent(id)}`,{method:"PUT",body:JSON.stringify(input)})).data; }
 export async function deleteReview(id: string) { return request<{data:{id:string}}>(`/api/reviews/${encodeURIComponent(id)}`,{method:"DELETE"}); }
+export async function getPopularSearches() { return request<{keywords:{keyword:string;count:number}[]}>("/api/search/popular"); }

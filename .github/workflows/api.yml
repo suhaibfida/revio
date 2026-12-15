@@ -2,9 +2,9 @@ name: API
 on:
   push:
     branches: [main]
-    paths: ["apps/api/**", "packages/database/**", "packages/shared/**", "pnpm-lock.yaml", "package.json"]
+    paths: ["apps/api/**", "packages/database/**", "packages/shared/**", "infrastructure/docker/**", ".dockerignore", ".github/workflows/api.yml", "pnpm-lock.yaml", "package.json"]
   pull_request:
-    paths: ["apps/api/**", "packages/database/**", "packages/shared/**", "pnpm-lock.yaml", "package.json"]
+    paths: ["apps/api/**", "packages/database/**", "packages/shared/**", "infrastructure/docker/**", ".dockerignore", ".github/workflows/api.yml", "pnpm-lock.yaml", "package.json"]
 permissions: { contents: read, id-token: write }
 jobs:
   deploy:
@@ -20,9 +20,20 @@ jobs:
       - run: pnpm turbo test --filter=@live-reviews/api
       - run: pnpm --filter @live-reviews/api build
       - run: pnpm --filter @live-reviews/api typecheck
+      - run: docker build -f infrastructure/docker/Dockerfile.api -t live-reviews-api:ci .
       - if: github.event_name == 'push'
         uses: aws-actions/configure-aws-credentials@v4
         with: { role-to-assume: "${{ secrets.AWS_ROLE_ARN }}", aws-region: "${{ vars.AWS_REGION }}" }
+      - if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - if: github.event_name == 'push'
+        run: |
+          docker build -f infrastructure/docker/Dockerfile.api -t "${{ vars.DOCKERHUB_USERNAME }}/live-reviews-api:${GITHUB_SHA}" -t "${{ vars.DOCKERHUB_USERNAME }}/live-reviews-api:latest" .
+          docker push "${{ vars.DOCKERHUB_USERNAME }}/live-reviews-api:${GITHUB_SHA}"
+          docker push "${{ vars.DOCKERHUB_USERNAME }}/live-reviews-api:latest"
       - if: github.event_name == 'push'
         run: |
           aws ecr get-login-password | docker login --username AWS --password-stdin "${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com"

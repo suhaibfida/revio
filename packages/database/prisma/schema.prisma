@@ -12,9 +12,17 @@ datasource db {
 model Review {
   id        String   @id @default(cuid())
   title     String   @db.VarChar(160)
-  content   String   @db.VarChar(10000)
+  content   String   @db.Text
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([createdAt])
+}
+
+model SearchKeyword {
+  keyword   String   @id @db.VarChar(80)
+  count     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@index([count])
 }

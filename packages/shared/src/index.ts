@@ -1,6 +1,9 @@
 export interface Review { id: string; title: string; content: string; createdAt: string; updatedAt: string }
 export interface ReviewInput { title: string; content: string }
 export interface ReviewsResponse { data: Review[]; pagination: { limit: number; offset: number; total: number } }
+export const MAX_REVIEW_WORDS = 10_000;
+export const MAX_REVIEW_CHARACTERS = 100_000;
+export function countWords(value: string) { const trimmed=value.trim(); return trimmed ? trimmed.split(/\s+/u).length : 0; }
 export interface ApiError { error: { message: string; code: string } }
 export interface ServerToClientEvents {
   "review:created": (review: Review) => void;

@@ -8,7 +8,12 @@ test("review input trims fields and accepts valid bounds", () => {
 test("review input rejects empty, overlong, and unexpected fields", () => {
   assert.equal(reviewInputSchema.safeParse({ title: " ", content: "x" }).success, false);
   assert.equal(reviewInputSchema.safeParse({ title: "x".repeat(161), content: "x" }).success, false);
+  assert.equal(reviewInputSchema.safeParse({ title: "Title", content: "word ".repeat(10001) }).success, false);
+  assert.equal(reviewInputSchema.safeParse({ title: "Title", content: "x".repeat(100001) }).success, false);
   assert.equal(reviewInputSchema.safeParse({ title: "Title", content: "Text", admin: true }).success, false);
+});
+test("review content accepts up to 10,000 words", () => {
+  assert.equal(reviewInputSchema.safeParse({ title: "Title", content: "word ".repeat(10000) }).success, true);
 });
 test("review id validates length", () => {
   assert.equal(reviewIdSchema.safeParse("review_1").success, true);
