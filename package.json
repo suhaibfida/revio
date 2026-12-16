@@ -12,5 +12,9 @@
     "db:migrate": "pnpm --filter @live-reviews/database db:migrate",
     "db:seed": "pnpm --filter @live-reviews/database db:seed"
   },
-  "devDependencies": { "turbo": "^2.3.3", "typescript": "^5.7.2" }
+  "devDependencies": {
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2",
+    "wrangler": "^4.174.0"
+  }
 }
