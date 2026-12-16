@@ -95,7 +95,15 @@ pnpm db:seed
 
 The seed command inserts three fictional demo reviews and is safe to rerun. It requires a reachable PostgreSQL database and applied migrations.
 
-For local Redis only, run `docker compose -f infrastructure/docker/docker-compose.yml up redis -d`. Start each app in its own terminal:
+To run the frontend, API, WebSocket service, and Redis in Docker, copy `apps/api/.env.example` to `apps/api/.env` and `apps/websocket/.env.example` to `apps/websocket/.env`. Set reachable PostgreSQL `DATABASE_URL` and `DIRECT_URL` values in `apps/api/.env`, then run:
+
+```sh
+docker compose -f infrastructure/docker/docker-compose.yml up --build
+```
+
+Open `http://localhost:5173`. Vite runs in development mode in the frontend container, with the repository mounted so source changes are picked up. Its browser requests use the host ports `4000` and `4001`. PostgreSQL is not included in Compose, so use Neon or a PostgreSQL instance reachable from Docker. If PostgreSQL runs on your laptop, use `host.docker.internal` in its connection URLs instead of `localhost`. Stop the stack with `Ctrl+C` or `docker compose -f infrastructure/docker/docker-compose.yml down`.
+
+For development without Docker Compose, run Redis and each app in its own terminal:
 
 ```sh
 pnpm --filter @live-reviews/api dev

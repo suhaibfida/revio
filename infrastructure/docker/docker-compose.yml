@@ -12,14 +12,31 @@ services:
   api:
     build: { context: ../.., dockerfile: infrastructure/docker/Dockerfile.api }
     env_file: ../../apps/api/.env
-    environment: { REDIS_URL: redis://redis:6379 }
+    environment:
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGINS: http://localhost:5173
     ports: ["4000:4000"]
     depends_on: { redis: { condition: service_healthy } }
   websocket:
     build: { context: ../.., dockerfile: infrastructure/docker/Dockerfile.websocket }
     env_file: ../../apps/websocket/.env
-    environment: { REDIS_URL: redis://redis:6379 }
+    environment:
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGINS: http://localhost:5173
     ports: ["4001:4001"]
     depends_on: { redis: { condition: service_healthy } }
+  frontend:
+    build: { context: ../.., dockerfile: infrastructure/docker/Dockerfile.frontend }
+    environment:
+      VITE_API_URL: http://localhost:4000
+      VITE_WS_URL: http://localhost:4001
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - ../..:/app
+      - /app/node_modules
+      - /app/apps/frontend/node_modules
+      - /app/packages/shared/node_modules
+    ports: ["5173:5173"]
+    depends_on: [api, websocket]
 volumes:
   redis-data:

@@ -24,16 +24,6 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with: { role-to-assume: "${{ secrets.AWS_ROLE_ARN }}", aws-region: "${{ vars.AWS_REGION }}" }
       - if: github.event_name == 'push'
-        uses: docker/login-action@v3
-        with:
-          username: ${{ vars.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - if: github.event_name == 'push'
-        run: |
-          docker build -f infrastructure/docker/Dockerfile.websocket -t "${{ vars.DOCKERHUB_USERNAME }}/live-reviews-websocket:${GITHUB_SHA}" -t "${{ vars.DOCKERHUB_USERNAME }}/live-reviews-websocket:latest" .
-          docker push "${{ vars.DOCKERHUB_USERNAME }}/live-reviews-websocket:${GITHUB_SHA}"
-          docker push "${{ vars.DOCKERHUB_USERNAME }}/live-reviews-websocket:latest"
-      - if: github.event_name == 'push'
         run: |
           aws ecr get-login-password | docker login --username AWS --password-stdin "${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com"
           docker build -f infrastructure/docker/Dockerfile.websocket -t "${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/${{ vars.ECR_WS_REPOSITORY }}:${GITHUB_SHA}" .
