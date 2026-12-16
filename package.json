@@ -14,7 +14,6 @@
   },
   "devDependencies": {
     "turbo": "^2.3.3",
-    "typescript": "^5.7.2",
-    "wrangler": "^4.174.0"
+    "typescript": "^5.7.2"
   }
 }
