@@ -1,147 +1,37 @@
-
 name: API
-
 on:
   push:
     branches: [main]
   pull_request:
-    paths:
-      - "apps/api/**"
-      - "packages/database/**"
-      - "packages/shared/**"
-      - "infrastructure/docker/**"
-      - ".dockerignore"
-      - ".github/workflows/api.yml"
-      - "pnpm-lock.yaml"
-      - "package.json"
-
-permissions:
-  contents: read
-  id-token: write
-
+    paths: ["apps/api/**", "packages/database/**", "packages/shared/**", "infrastructure/docker/**", ".dockerignore", ".github/workflows/api.yml", "pnpm-lock.yaml", "package.json"]
+permissions: { contents: read, id-token: write }
 jobs:
   deploy:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9.15.4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Generate Prisma client
-        run: pnpm --filter @live-reviews/database db:generate
-
-      - name: Run tests
-        run: pnpm turbo test --filter=@live-reviews/api
-
-      - name: Build API
-        run: pnpm --filter @live-reviews/api build
-
-      - name: Typecheck API
-        run: pnpm --filter @live-reviews/api typecheck
-
-      - name: Build Docker image
-        run: docker build -f infrastructure/docker/Dockerfile.api -t live-reviews-api:ci .
-
-      # Verify GitHub Actions identity
-      - name: Debug GitHub OIDC context
-        if: github.event_name == 'push'
-        run: |
-          echo "Repository: $GITHUB_REPOSITORY"
-          echo "Branch ref: $GITHUB_REF"
-          echo "Event: $GITHUB_EVENT_NAME"
-          echo "Actor: $GITHUB_ACTOR"
-
-      # Inspect OIDC claims without printing the token
-      - name: Inspect OIDC token claims
-        if: github.event_name == 'push'
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          RESPONSE=$(curl --fail --silent --show-error \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
-
-          TOKEN=$(echo "$RESPONSE" | jq -r '.value')
-
-          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
-            echo "Failed to retrieve OIDC token"
-            exit 1
-          fi
-
-          PAYLOAD=$(printf '%s' "$TOKEN" | cut -d '.' -f 2)
-
-          PAYLOAD="$PAYLOAD" python3 -c '
-          import base64
-          import json
-          import os
-
-          payload = os.environ["PAYLOAD"]
-          payload += "=" * (-len(payload) % 4)
-
-          claims = json.loads(base64.urlsafe_b64decode(payload))
-
-          for key in ["iss", "aud", "sub", "repository", "ref"]:
-              print(f"{key}: {claims.get(key)}")
-          '
-
-          unset TOKEN RESPONSE PAYLOAD
-
-      # Authenticate with AWS using OIDC
-      - name: Configure AWS credentials
-        if: github.event_name == 'push'
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.15.4 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @live-reviews/database db:generate
+      - run: pnpm turbo test --filter=@live-reviews/api
+      - run: pnpm --filter @live-reviews/api build
+      - run: pnpm --filter @live-reviews/api typecheck
+      - run: docker build -f infrastructure/docker/Dockerfile.api -t live-reviews-api:ci .
+      - if: github.event_name == 'push'
         uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-
-      # Push Docker image and deploy API
-      - name: Push image and deploy API
-        if: github.event_name == 'push'
+        with: { role-to-assume: "${{ secrets.AWS_ROLE_ARN }}", aws-region: "${{ vars.AWS_REGION }}" }
+      - if: github.event_name == 'push'
         run: |
           IMAGE_URI="${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/${{ vars.ECR_API_REPOSITORY }}:${GITHUB_SHA}"
-
-          aws ecr get-login-password --region "${{ vars.AWS_REGION }}" \
-            | docker login --username AWS --password-stdin \
-              "${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com"
-
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com"
           docker build -f infrastructure/docker/Dockerfile.api -t "$IMAGE_URI" .
           docker push "$IMAGE_URI"
-
           DEPLOY_SCRIPT="set -e; docker pull '$IMAGE_URI'; docker rm -f live-reviews-api || true; docker run -d --name live-reviews-api --restart unless-stopped --env-file /etc/live-reviews/api.env -p 4000:4000 '$IMAGE_URI'"
-
-          jq -n \
-            --arg instance "${{ vars.API_INSTANCE_ID }}" \
-            --arg document "${{ vars.SSM_DEPLOY_DOCUMENT }}" \
-            --arg command "$DEPLOY_SCRIPT" \
-            '{InstanceIds:[$instance],DocumentName:$document,Parameters:{commands:[$command]}}' \
-            > "$RUNNER_TEMP/api-deploy.json"
-
-          COMMAND_ID=$(aws ssm send-command \
-            --cli-input-json "file://$RUNNER_TEMP/api-deploy.json" \
-            --query 'Command.CommandId' \
-            --output text)
-
-          aws ssm wait command-executed \
-            --command-id "$COMMAND_ID" \
-            --instance-id "${{ vars.API_INSTANCE_ID }}"
-
-      # Verify API deployment
-      - name: API health check
-        if: github.event_name == 'push'
-        run: |
-          curl --fail --retry 8 --retry-delay 5 "${{ vars.API_HEALTH_URL }}"
+          jq -n --arg instance "${{ vars.API_INSTANCE_ID }}" --arg document "${{ vars.SSM_DEPLOY_DOCUMENT }}" --arg command "$DEPLOY_SCRIPT" '{InstanceIds:[$instance],DocumentName:$document,Parameters:{commands:[$command]}}' > "$RUNNER_TEMP/api-deploy.json"
+          COMMAND_ID=$(aws ssm send-command --cli-input-json "file://$RUNNER_TEMP/api-deploy.json" --query 'Command.CommandId' --output text)
+          aws ssm wait command-executed --command-id "$COMMAND_ID" --instance-id "${{ vars.API_INSTANCE_ID }}"
+      - if: github.event_name == 'push'
+        run: curl --fail --retry 8 --retry-delay 5 "${{ vars.API_HEALTH_URL }}"
