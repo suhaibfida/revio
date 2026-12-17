@@ -56,7 +56,7 @@ jobs:
       - name: Build Docker image
         run: docker build -f infrastructure/docker/Dockerfile.api -t live-reviews-api:ci .
 
-      # Temporary debugging step
+      # Verify GitHub Actions identity
       - name: Debug GitHub OIDC context
         if: github.event_name == 'push'
         run: |
@@ -65,7 +65,43 @@ jobs:
           echo "Event: $GITHUB_EVENT_NAME"
           echo "Actor: $GITHUB_ACTOR"
 
-      # AWS OIDC authentication
+      # Inspect OIDC claims without printing the token
+      - name: Inspect OIDC token claims
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          RESPONSE=$(curl --fail --silent --show-error \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
+
+          TOKEN=$(echo "$RESPONSE" | jq -r '.value')
+
+          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
+            echo "Failed to retrieve OIDC token"
+            exit 1
+          fi
+
+          PAYLOAD=$(printf '%s' "$TOKEN" | cut -d '.' -f 2)
+
+          PAYLOAD="$PAYLOAD" python3 -c '
+          import base64
+          import json
+          import os
+
+          payload = os.environ["PAYLOAD"]
+          payload += "=" * (-len(payload) % 4)
+
+          claims = json.loads(base64.urlsafe_b64decode(payload))
+
+          for key in ["iss", "aud", "sub", "repository", "ref"]:
+              print(f"{key}: {claims.get(key)}")
+          '
+
+          unset TOKEN RESPONSE PAYLOAD
+
+      # Authenticate with AWS using OIDC
       - name: Configure AWS credentials
         if: github.event_name == 'push'
         uses: aws-actions/configure-aws-credentials@v4
@@ -73,7 +109,7 @@ jobs:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      # Push Docker image and deploy to EC2
+      # Push Docker image and deploy API
       - name: Push image and deploy API
         if: github.event_name == 'push'
         run: |
@@ -104,7 +140,7 @@ jobs:
             --command-id "$COMMAND_ID" \
             --instance-id "${{ vars.API_INSTANCE_ID }}"
 
-      # API health check
+      # Verify API deployment
       - name: API health check
         if: github.event_name == 'push'
         run: |
