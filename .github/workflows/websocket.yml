@@ -2,7 +2,6 @@ name: WebSocket
 on:
   push:
     branches: [main]
-    paths: ["apps/websocket/**", "packages/shared/**", "infrastructure/docker/**", ".dockerignore", ".github/workflows/websocket.yml", "pnpm-lock.yaml", "package.json"]
   pull_request:
     paths: ["apps/websocket/**", "packages/shared/**", "infrastructure/docker/**", ".dockerignore", ".github/workflows/websocket.yml", "pnpm-lock.yaml", "package.json"]
 permissions: { contents: read, id-token: write }
