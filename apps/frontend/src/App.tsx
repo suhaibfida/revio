@@ -4,7 +4,7 @@ import { io } from "socket.io-client";
 import { countWords, MAX_REVIEW_CHARACTERS, MAX_REVIEW_WORDS, removeReview as removeReviewFromList, replaceReview, upsertReview, type Review, type ReviewInput } from "@live-reviews/shared";
 import { createReview, deleteReview, getPopularSearches, getReview, listReviews, searchReviews, updateReview } from "./api";
 
-const wsUrl = import.meta.env.VITE_WS_URL;
+const wsUrl = import.meta.env.VITE_WS_URL || window.location.origin;
 function ReviewSkeletons({compact=false,count=4}:{compact?:boolean;count?:number}) {
   return <div className={`review-grid review-skeleton-grid ${compact?"compact-review-skeletons":""}`} role="status" aria-label="Loading reviews">
     {Array.from({length:count},(_,index)=><article className="review-skeleton-card" key={index} aria-hidden="true">

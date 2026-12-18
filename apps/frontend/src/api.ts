@@ -1,5 +1,5 @@
 import type { Review, ReviewInput, ReviewsResponse } from "@live-reviews/shared";
-const base = (import.meta.env.VITE_API_URL ).replace(/\/$/, "");
+const base = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${base}${path}`, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
   const body = await response.json();

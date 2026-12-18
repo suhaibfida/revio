@@ -56,8 +56,8 @@ flowchart LR
   B[Browser] --> CF[Cloudflare DNS/CDN]
   CF --> S3[(Private S3 static origin)]
   B --> ALB[Application Load Balancer]
-  ALB --> API1[API EC2 ASG]
-  ALB --> WS1[WebSocket EC2 ASG]
+  ALB --> API1[API ECS Service]
+  ALB --> WS1[WebSocket ECS Service]
   API1 --> N[(Neon pooled PostgreSQL)]
   API1 --> R[(ElastiCache Redis)]
   WS1 --> R
@@ -175,7 +175,7 @@ Compose starts local Redis plus API and websocket processes; Neon remains an ext
 
 ## AWS, Cloudflare, CI/CD
 
-See [infrastructure/aws/README.md](infrastructure/aws/README.md) for the deployment topology and manual resource setup. Cloudflare fronts the static site from an S3 origin; CloudFront and RDS are not used. Workflows build on PRs and deploy on `main`, assuming AWS via GitHub OIDC, pushing SHA-tagged ECR images, using SSM for EC2 rollout, checking service health, and purging Cloudflare cache after S3 upload. Configure the listed repository variables and secrets and an SSM deployment document/IAM role. Runtime database/Redis secrets belong in EC2 SSM/Secrets Manager env files, not CI or image layers.
+See [infrastructure/aws/README.md](infrastructure/aws/README.md) for the deployment topology and manual resource setup. Cloudflare fronts the static site from an S3 origin; CloudFront and RDS are not used. API and websocket workflows build on PRs and deploy on pushes to `main`, assuming AWS via GitHub OIDC, pushing SHA-tagged ECR images, registering updated ECS task definitions, updating ECS services, and checking service health. Configure the listed repository variables, secret, ECS services and task definitions, and IAM roles. Runtime database/Redis secrets belong in Secrets Manager or SSM references in ECS task definitions, not CI or image layers.
 
 The frontend workflow syncs hashed assets with long caching and `index.html` with no-cache headers. Configure S3 SPA fallback and Cloudflare origin/TLS/cache behavior as described in the AWS guide. AWS/Cloudflare resources and deployment have not been provisioned from this repo.
 
@@ -184,4 +184,4 @@ The frontend workflow syncs hashed assets with long caching and `index.html` wit
 - No user identity or authentication is in the brief’s shared-review model; all connected users can view and mutate all reviews.
 - Redis Pub/Sub notifications are best effort; there is no outbox.
 - Automated behavioral tests require a disposable Neon database and Redis; workflows currently run install, type checks and builds, not cloud-backed integration tests.
-- S3 private origin access and ALB/ASG/ElastiCache/IAM resources require manual AWS setup. The sample SSM rollout targets configured instance IDs; production rollout coordination across an ASG should use a deployment controller or SSM fleet targeting.
+- S3 private origin access and ALB/ECS/ElastiCache/IAM resources require manual AWS setup.
