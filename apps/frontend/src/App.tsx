@@ -58,68 +58,115 @@ function ReviewSearch() {
 
 function App() {
   const [reviews, setReviews] = useState<Review[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState(""), [live, setLive] = useState(false);
+  const [socket, setSocket] = useState<ReturnType<typeof io> | null>(null);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem("reviewroom-theme") === "dark");
   const location = useLocation();
   useEffect(() => { document.documentElement.dataset.theme = darkMode ? "dark" : "light"; localStorage.setItem("reviewroom-theme", darkMode ? "dark" : "light"); }, [darkMode]);
   const refresh = useCallback(async () => { try { setReviews(await listReviews()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Could not load reviews"); } finally { setLoading(false); } }, []);
   useEffect(() => { if (location.pathname === "/") void refresh(); }, [location.pathname, refresh]);
-  useEffect(() => { void refresh(); const socket = io(wsUrl, { reconnection: true });
-    socket.on("connect", () => { setLive(true); void refresh(); }); socket.on("disconnect", () => setLive(false)); socket.on("connect_error", () => setLive(false));
-    socket.on("review:created", (review: Review) => setReviews((items) => upsertReview(items, review)));
-    socket.on("review:updated", (review: Review) => setReviews((items) => replaceReview(items, review)));
-    socket.on("review:deleted", ({ id }: {id:string}) => setReviews((items) => removeReviewFromList(items, id)));
+  useEffect(() => {
+    const socket = io(wsUrl, { reconnection: true });
+    setSocket(socket);
+    socket.on("connect", () => setLive(true)); socket.on("disconnect", () => setLive(false)); socket.on("connect_error", () => setLive(false));
+    socket.on("review:created", (review: Review) => setReviews((items) => upsertReview(items,review)));
+    socket.on("review:updated", (review: Review) => setReviews((items) => replaceReview(items,review)));
+    socket.on("review:deleted", ({id}: {id:string}) => setReviews((items) => removeReviewFromList(items,id)));
     return () => { socket.removeAllListeners(); socket.disconnect(); };
-  }, [refresh]);
+  }, []);
   const remove = async (id: string): Promise<boolean> => { if (!window.confirm("Delete this review?")) return false; try { await deleteReview(id); setReviews((items) => removeReviewFromList(items, id)); setError(""); return true; } catch(e) { setError(e instanceof Error ? e.message : "Could not delete review"); return false; } };
   return <div className="shell"><header className="topbar"><div className="brand-nav"><Link to="/" className="brand"><span className="brand-mark">R</span><span>Revio</span></Link><Link className="all-reviews-link" to="/reviews">All reviews</Link></div><div className="top-actions"><span className={`live ${live ? "is-live" : ""}`}><i />{live ? "Live sync on" : "Connecting"}</span><ReviewSearch/><button className="theme-toggle" onClick={() => setDarkMode((value) => !value)} aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"} title={darkMode ? "Switch to light mode" : "Switch to dark mode"}>{darkMode ? "☀" : "☾"}</button><Link className="button button-dark" to="/new"><span className="button-plus">＋</span> Write a review</Link></div></header>
-    <main><Routes><Route path="/" element={<Home reviews={reviews} loading={loading} error={error} onDelete={remove} />} /><Route path="/reviews/:id" element={<ReviewDetails onDelete={remove} />} /><Route path="/reviews" element={<AllReviewsPage onDelete={remove} />} /><Route path="/new" element={<ReviewForm />} /><Route path="/:id" element={<ReviewForm />} /><Route path="*" element={<Home reviews={reviews} loading={loading} error={error} onDelete={remove} />} /></Routes></main>
+    <main><Routes><Route path="/" element={<Home reviews={reviews} loading={loading} error={error} onDelete={remove} />} /><Route path="/reviews/:id" element={<ReviewDetails onDelete={remove} />} /><Route path="/reviews" element={<AllReviewsPage onDelete={remove} socket={socket} />} /><Route path="/new" element={<ReviewForm />} /><Route path="/:id" element={<ReviewForm />} /><Route path="*" element={<Home reviews={reviews} loading={loading} error={error} onDelete={remove} />} /></Routes></main>
     <footer>REVIO <span>•</span> A shared space for honest feedback</footer></div>;
 }
-function AllReviewsPage({onDelete}:{onDelete:(id:string)=>Promise<boolean>}) {
-  const pageSize = 8;
-  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("q") ?? "");
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("newest");
-  const [period, setPeriod] = useState("all");
-  const [page, setPage] = useState(1);
-  const [result, setResult] = useState<{data:Review[];pagination:{limit:number;offset:number;total:number}}>({data:[],pagination:{limit:pageSize,offset:0,total:0}});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
+function AllReviewsPage({onDelete,socket}:{onDelete:(id:string)=>Promise<boolean>;socket:ReturnType<typeof io>|null}) {
+  const pageSize=8;
+  const initialQuery=new URLSearchParams(window.location.search).get("q")??"";
+  const [search,setSearch]=useState(initialQuery);
+  const [query,setQuery]=useState(initialQuery);
+  const [sort,setSort]=useState("newest");
+  const [period,setPeriod]=useState("all");
+  const [page,setPage]=useState(1);
+  const [result,setResult]=useState<{data:Review[];pagination:{limit:number;offset:number;total:number}}>({data:[],pagination:{limit:pageSize,offset:0,total:0}});
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  const fetching=useRef(false);
+  const pendingEvents=useRef<({type:"created";review:Review}|{type:"updated";review:Review}|{type:"deleted";id:string})[]>([]);
+  const filters=useRef({query,sort,period,page});
+  filters.current={query,sort,period,page};
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => { setQuery(search.trim()); setPage(1); }, 300);
-    return () => window.clearTimeout(timer);
-  }, [search]);
-  useEffect(() => {
-    let active = true;
+  const matches=(review:Review,active:{query:string;sort:string;period:string;page:number})=>{
+    const term=active.query.toLocaleLowerCase();
+    const days=active.period==="7days"?7:active.period==="30days"?30:0;
+    return (!term||review.title.toLocaleLowerCase().includes(term)||review.content.toLocaleLowerCase().includes(term))&&(!days||Date.parse(review.createdAt)>=Date.now()-days*24*60*60*1000);
+  };
+  const compare=(a:Review,b:Review,order:string)=>order==="oldest"?Date.parse(a.createdAt)-Date.parse(b.createdAt)||a.id.localeCompare(b.id):order==="title"?a.title.localeCompare(b.title)||a.id.localeCompare(b.id):Date.parse(b.createdAt)-Date.parse(a.createdAt)||b.id.localeCompare(a.id);
+  const applyEvent=(current:typeof result,event:typeof pendingEvents.current[number],active=filters.current)=>{
+    const eventId=event.type==="deleted"?event.id:event.review.id;
+    const existing=current.data.some((item)=>item.id===eventId);
+    let data=current.data;
+    let total=current.pagination.total;
+    if(event.type==="created"){
+      if(matches(event.review,active)){
+        if(!existing&&active.page===1)data=[event.review,...data].sort((a,b)=>compare(a,b,active.sort)).slice(0,pageSize);
+        if(!existing)total++;
+      }
+    }else if(event.type==="updated"){
+      if(existing){
+        if(matches(event.review,active))data=data.map((item)=>item.id===event.review.id?event.review:item).sort((a,b)=>compare(a,b,active.sort));
+        else{data=data.filter((item)=>item.id!==event.review.id);total=Math.max(0,total-1);}
+      }
+      }else if(existing){data=data.filter((item)=>item.id!==event.id);total=Math.max(0,total-1);}
+    return {...current,data,pagination:{...current.pagination,total}};
+  };
+
+  useEffect(()=>{
+    const timer=window.setTimeout(()=>{setQuery(search.trim());setPage(1);},300);
+    return()=>window.clearTimeout(timer);
+  },[search]);
+  useEffect(()=>{
+    if(!socket)return;
+    const receive=(event:typeof pendingEvents.current[number])=>{
+      if(fetching.current)pendingEvents.current.push(event);
+      else setResult((current)=>applyEvent(current,event));
+    };
+    const created=(review:Review)=>receive({type:"created",review});
+    const updated=(review:Review)=>receive({type:"updated",review});
+    const deleted=({id}:{id:string})=>receive({type:"deleted",id});
+    socket.on("review:created",created);socket.on("review:updated",updated);socket.on("review:deleted",deleted);
+    return()=>{socket.off("review:created",created);socket.off("review:updated",updated);socket.off("review:deleted",deleted);};
+  },[socket]);
+  useEffect(()=>{
+    let active=true;
+    fetching.current=true;
+    pendingEvents.current=[];
     setLoading(true);
     searchReviews({query,sort,period,limit:pageSize,offset:(page-1)*pageSize})
-      .then((response) => { if (active) { setResult(response); setError(""); } })
-      .catch((reason) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load reviews"); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [query,sort,period,page,refreshKey]);
+      .then((response)=>{
+        if(!active)return;
+        const updated=pendingEvents.current.reduce((current,event)=>applyEvent(current,event,{query,sort,period,page}),response);
+        pendingEvents.current=[];setResult(updated);setError("");
+      })
+      .catch((reason)=>{if(active){setError(reason instanceof Error?reason.message:"Could not load reviews");const queued=pendingEvents.current.splice(0);if(queued.length)setResult((current)=>queued.reduce((state,event)=>applyEvent(state,event,{query,sort,period,page}),current));}})
+      .finally(()=>{if(active){fetching.current=false;setLoading(false);}});
+    return()=>{active=false;};
+  },[query,sort,period,page]);
 
-  const totalPages = Math.max(1, Math.ceil(result.pagination.total / pageSize));
-  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page,totalPages]);
-  const first = result.pagination.total === 0 ? 0 : (page - 1) * pageSize + 1;
-  const last = Math.min(page * pageSize, result.pagination.total);
-  const removeAndRefresh = async (id: string) => { if (await onDelete(id)) setRefreshKey((key) => key + 1); };
+  const totalPages=Math.max(1,Math.ceil(result.pagination.total/pageSize));
+  const first=result.pagination.total===0?0:(page-1)*pageSize+1;
+  const last=Math.min(page*pageSize,result.pagination.total);
   return <section className="all-reviews-page">
     <div className="all-reviews-sticky">
-    <div className="all-reviews-heading"><div><span className="eyebrow">THE COMMUNITY SAYS</span><h1>All reviews</h1><p>Search the full collection and read every shared experience.</p></div></div>
-    <div className="review-tools"><label className="review-search"><span className="search-icon" aria-hidden="true"/><input type="search" placeholder="Search titles and review text" value={search} onChange={(event)=>setSearch(event.target.value)} aria-label="Search reviews" /></label><FilterSelect label="Sort by" value={sort} onChange={(value)=>{setSort(value);setPage(1);}} options={[{value:"newest",label:"Newest first"},{value:"oldest",label:"Oldest first"},{value:"title",label:"Title A to Z"}]}/><FilterSelect label="Date range" value={period} onChange={(value)=>{setPeriod(value);setPage(1);}} options={[{value:"all",label:"All time"},{value:"7days",label:"Last 7 days"},{value:"30days",label:"Last 30 days"}]}/></div>
+      <div className="all-reviews-heading"><div><span className="eyebrow">THE COMMUNITY SAYS</span><h1>All reviews</h1><p>Search the full collection and read every shared experience.</p></div></div>
+      <div className="review-tools"><label className="review-search"><span className="search-icon" aria-hidden="true"/><input type="search" placeholder="Search titles and review text" value={search} onChange={(event)=>setSearch(event.target.value)} aria-label="Search reviews" /></label><FilterSelect label="Sort by" value={sort} onChange={(value)=>{setSort(value);setPage(1);}} options={[{value:"newest",label:"Newest first"},{value:"oldest",label:"Oldest first"},{value:"title",label:"Title A to Z"}]}/><FilterSelect label="Date range" value={period} onChange={(value)=>{setPeriod(value);setPage(1);}} options={[{value:"all",label:"All time"},{value:"7days",label:"Last 7 days"},{value:"30days",label:"Last 30 days"}]}/></div>
     </div>
-    {error && <div className="notice error">{error}</div>}
-    {loading ? <ReviewSkeletons compact count={pageSize}/> : result.data.length === 0 ? <div className="state-card"><div className="empty-icon">⌕</div><h3>{query ? "No reviews found." : "No reviews yet."}</h3><p>{query ? "Try a different search phrase." : "Be the first to share what you think."}</p>{query && <button className="button button-soft" onClick={()=>setSearch("")}>Clear search</button>}</div> : <>
-      <div className="all-reviews-count">Showing {first}–{last} of {result.pagination.total} {result.pagination.total === 1 ? "review" : "reviews"}</div>
-      <div className="review-grid full-review-grid">{result.data.map((review,index)=><article className="review-card full-review-card" key={review.id}><div className="full-review-row"><Link className="full-review-main" to={`/reviews/${review.id}`}><div className={`full-review-mark avatar-${index%4}`} aria-hidden="true">{review.title.trim().charAt(0).toUpperCase()}</div><h3>{review.title}</h3><time className="full-review-time" dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"})}</time></Link><div className="card-actions"><Link to={`/${review.id}`} aria-label={`Edit ${review.title}`}>Edit</Link><button onClick={()=>void removeAndRefresh(review.id)}>Delete</button></div></div></article>)}</div>
-      <nav className="pagination" aria-label="Review pages"><button className="button button-soft" disabled={page<=1} onClick={()=>setPage((value)=>value-1)}>← Previous</button><span>Page {page} of {totalPages}</span><button className="button button-soft" disabled={page>=totalPages} onClick={()=>setPage((value)=>value+1)}>Next →</button></nav>
+    {error&&<div className="notice error">{error}</div>}
+    {loading?<ReviewSkeletons compact count={pageSize}/>:result.data.length===0?<div className="state-card"><div className="empty-icon">•</div><h3>{query?"No reviews found.":"No reviews yet."}</h3><p>{query?"Try a different search phrase.":"Be the first to share what you think."}</p>{query&&<button className="button button-soft" onClick={()=>setSearch("")}>Clear search</button>}</div>:<>
+      <div className="all-reviews-count">Showing {first}-{last} of {result.pagination.total} {result.pagination.total===1?"review":"reviews"}</div>
+      <div className="review-grid full-review-grid">{result.data.map((review,index)=><article className="review-card full-review-card" key={review.id}><div className="full-review-row"><Link className="full-review-main" to={`/reviews/${review.id}`}><div className={`full-review-mark avatar-${index%4}`} aria-hidden="true">{review.title.trim().charAt(0).toUpperCase()}</div><h3>{review.title}</h3><time className="full-review-time" dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"})}</time></Link><div className="card-actions"><Link to={`/${review.id}`} aria-label={`Edit ${review.title}`}>Edit</Link><button onClick={()=>void onDelete(review.id)}>Delete</button></div></div></article>)}</div>
+      <nav className="pagination" aria-label="Review pages"><button className="button button-soft" disabled={page<=1} onClick={()=>setPage((value)=>value-1)}>Previous</button><span>Page {page} of {totalPages}</span><button className="button button-soft" disabled={page>=totalPages} onClick={()=>setPage((value)=>value+1)}>Next</button></nav>
     </>}
   </section>;
 }
-
 function HomeLegacy({reviews,loading,error,onDelete}:{reviews:Review[];loading:boolean;error:string;onDelete:(id:string)=>void}) {
   return <><section className="hero"><div className="eyebrow"><span /> YOUR FEEDBACK, IN REAL TIME</div><h1>Good things grow<br/>with <em>honest reviews.</em></h1><p>A simple space to share thoughts, hear each other, and make every experience a little better.</p><div className="hero-meta"><div className="avatars"><b>M</b><b>A</b><b>J</b><b>+</b></div><span><strong>{reviews.length} reviews</strong> from the community</span><span className="meta-divider"/><span className="spark">✳</span><span>Always in sync</span></div></section>
     <section className="list-section"><div className="section-head"><div><span className="eyebrow">THE COMMUNITY SAYS</span><h2>Latest reviews <span>{reviews.length}</span></h2></div><div className="sort-note">Newest first <span>⌄</span></div></div>
@@ -160,7 +207,7 @@ function Home({reviews,loading,error,onDelete}:{reviews:Review[];loading:boolean
       {showScrollCue && <a className="hero-scroll-cue" href="#reviews" aria-label="Scroll to reviews" onClick={showReviews}><span>↓</span></a>}
     </section>
     <section className="list-section" id="reviews"><div className="section-head"><div><span className="eyebrow">THE COMMUNITY SAYS</span><h2>Latest reviews <span>{reviews.length}</span></h2></div><div className="sort-note">Newest first <span>⌄</span></div></div>
-      {error && <div className="notice error">{error}</div>}
+    {error && <div className="notice error">{error}</div>}
       {loading ? <ReviewSkeletons/> : reviews.length === 0 ? <div className="state-card"><div className="empty-icon">✎</div><h3>It’s quiet in here.</h3><p>Be the first to share what you think.</p><Link className="button button-dark" to="/new">Write the first review</Link></div> : <><div className="review-grid">{reviews.slice(0,4).map((review,index)=><article className="review-card clickable-review-card" key={review.id}><Link className="review-card-hitarea" to={`/reviews/${review.id}`} aria-label={`Read full review: ${review.title}`} /><div className="card-top"><div className={`avatar avatar-${index%4}`}>{review.title.trim().charAt(0).toUpperCase()}</div><span className="date">{new Date(review.createdAt).toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"})}</span><span className="card-number">{String(index+1).padStart(2,"0")}</span><div className="card-actions review-top-actions"><Link to={`/${review.id}`} aria-label={`Edit ${review.title}`} onClick={(event)=>event.stopPropagation()}>Edit</Link><button onClick={(event)=>{event.stopPropagation();void onDelete(review.id);}}>Delete</button></div></div><h3>{review.title}</h3><p className="review-content">{review.content}</p><div className="card-bottom"><span className="verified"><span>✓</span> Community review</span></div></article>)}</div><div className="home-all-reviews"><Link className="button button-soft" to="/reviews">See all reviews →</Link></div></>}
     </section>
   </>;

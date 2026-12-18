@@ -49,6 +49,8 @@ sequenceDiagram
   W->>C: review:created / updated / deleted
 ```
 
+**All reviews** initially gets its selected page from the API, which reads reviews from PostgreSQL (or its configured cache). Search, sort, date-filter, and page changes request the newly selected results from the API. Between those requests, Socket.IO events update the current in-memory results directly. Creating, editing, and deleting use the REST API; the API saves each change and publishes its event through Redis.
+
 ### Multiple instances and production
 
 ```mermaid
@@ -147,7 +149,7 @@ All success responses wrap results in `data`; errors use `{ "error": { "message"
 
 Titles are trimmed and limited to 160 characters; content is trimmed, limited to 10,000 words, and capped at 100,000 characters. Missing IDs return 404, invalid inputs return 400. Redis-backed limits are 120 requests/minute overall and 20 write requests/minute. Redis errors are logged; API writes can still commit if Redis is temporarily unavailable, but their live notification may be missed (REST reconciliation repairs state on reload/reconnect). For durable notification delivery, consider a transactional outbox.
 
-The API emits `review:created` and `review:updated` with a full review, and `review:deleted` with `{ id }`. Responses include `realtime: "published"` or `"unavailable"`; a publish failure is logged and indicated in the response while preserving the committed CRUD result. The frontend does not require sockets for CRUD and fetches again after reconnecting.
+The API emits `review:created` and `review:updated` with a full review, and `review:deleted` with `{ id }`. Responses include `realtime: "published"` or `"unavailable"`; a publish failure is logged and indicated in the response while preserving the committed CRUD result. All Reviews applies incoming events to reviews already in its current page; a created review is inserted on page 1 when it matches the active search and filters. If a client misses an event while disconnected, reloading the page fetches the current results again.
 
 Redis is also the shared rate-limit store and Socket.IO transport. The newest 1,000 reviews are cached as a sorted ID index plus review records in Redis; the API warms this cache at startup and refreshes it after writes. Unfiltered newest-first pages inside those 1,000 reviews are served from Redis. Search terms are normalized and stop words and short terms are removed. Redis tracks up to 10,000 unique words and increments counts for repeated searches. The API snapshots those lifetime counts to PostgreSQL every 24 hours and on shutdown; PostgreSQL restores the counts if Redis is empty after a restart. `GET /api/search/popular` returns the top `POPULAR_KEYWORD_DISPLAY_LIMIT` terms (10). Results for popular single-word searches are cached as complete responses with no expiration, and review writes invalidate those caches; only the top 1,000 searched words are eligible, and Redis retains at most 1,000 such result caches. Individual non-recent review responses use `review:{id}` with a 300-second TTL. After a successful write, the API refreshes the recent-review cache and explicitly invalidates indexed popular-search keys, without scanning Redis. PostgreSQL remains authoritative.
 
